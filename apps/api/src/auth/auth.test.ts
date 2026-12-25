@@ -1,16 +1,14 @@
 import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { configureHttp } from '../bootstrap.js';
-import { appUrl, TEST_PASSWORD } from '../testing/database.js';
+import { login as loginTo, sessionOf as openSession, startTestApp } from '../testing/app.js';
 import { Roles } from './access.js';
 import { LOGIN_ATTEMPTS_PER_MINUTE } from './auth.module.js';
 
-/** Маршруты только для проверки guard: настоящие маршруты с ролями появятся на этапах 2 и 3. */
+/** Маршруты только для проверки guard: маршруты диспетчера появятся на этапе 3. */
 @Controller('probe')
 class ProbeController {
   @Get('dispatcher')
@@ -28,31 +26,15 @@ class ProbeController {
 let app: INestApplication<Server>;
 
 beforeAll(async () => {
-  // Конфигурация читается при импорте модуля, поэтому окружение задаётся до него.
-  process.env.DATABASE_URL = appUrl();
-  process.env.JWT_SECRET = 'test-secret-'.repeat(4);
-  process.env.LOG_LEVEL = 'fatal';
-  const { AppModule } = await import('../app.module.js');
-  const module = await Test.createTestingModule({
-    imports: [AppModule],
-    controllers: [ProbeController],
-  }).compile();
-  app = module.createNestApplication({ logger: false });
-  configureHttp(app);
-  await app.init();
+  app = await startTestApp([ProbeController]);
 });
 afterAll(() => app.close());
 
-const login = (name: string, password = TEST_PASSWORD) =>
-  request(app.getHttpServer()).post('/api/v1/auth/login').send({ login: name, password });
+const login = (name: string, password?: string) => loginTo(app, name, password);
+const sessionOf = (name: string) => openSession(app, name);
 
 const get = (path: string, cookie = '') =>
   request(app.getHttpServer()).get(`/api/v1${path}`).set('Cookie', cookie);
-
-async function sessionOf(name: string): Promise<string> {
-  const response = await login(name).expect(200);
-  return response.headers['set-cookie']![0]!.split(';')[0]!;
-}
 
 describe('вход', () => {
   it('ставит защищённую cookie и не раскрывает хеш', async () => {

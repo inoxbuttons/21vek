@@ -61,6 +61,8 @@ registered ─(score низкий)→ awaiting_decision ─(ИТ / эксплу�
 
 Ошибки: `application/problem+json` с `code` и `requestId`. Тело запроса проверяет схема Zod: `@Body({ schema })`. OpenAPI: `/api/docs`; типы web генерируются из него.
 
+**Заявка в ответе:** `id`, `number`, `eventId`, `clinic {code, name}`, `text`, `status`, `route`, `decidedBy`, `replyText`, `revision`, `delivery`, `createdAt`, `updatedAt`. Приём возвращает `{route, request}`: внешний `route` относится к событию (`already_accepted` или `null`), `request.route` к заявке. Список возвращает `{items, page, pageSize, total}`, новые сверху; фильтры `clinic` (код) и `status`, `pageSize` до 100. Клиника в запросах задаётся кодом (`mhc`), для администратора это только сверка с учётной записью.
+
 **Приём:** `INSERT ... ON CONFLICT DO NOTHING RETURNING`. Строка вернулась: в той же транзакции пишем `outbox(triage)` и `audit_log`. Не вернулась: читаем существующую, сравниваем текст после trim.
 
 **Маршрут события** имеет четыре значения:
