@@ -38,7 +38,7 @@ registered ─(разбор)→ awaiting_decision ─(ИТ / эксплуата�
 | Метод | Доступ | Результат |
 |---|---|---|
 | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | все | JWT в cookie: httpOnly, SameSite=Strict |
-| `POST /requests` `{eventId, clinic, text}` | администратор | `201` новая; `200` + `duplicate: true` повтор; `409` тот же ID с другим текстом; `403` чужая клиника |
+| `POST /requests` `{eventId, clinic, text}` | администратор | `201` новая; `200` + `route: already_accepted` и прежняя заявка при повторе; `409` тот же ID с другим текстом; `403` чужая клиника |
 | `GET /requests` (фильтры, страницы), `GET /requests/:id` | оба | Администратор видит только свою клинику, чужая заявка: `404` |
 | `POST /requests/:id/decision` `{route, replyText, revision}` | диспетчер | `409`, если revision или статус устарели |
 | `POST /requests/:id/reroute` `{route, reason, revision}` | диспетчер | Исправляет маршрут заявки в `confirmed`, задача в очереди остаётся одна |
@@ -51,6 +51,15 @@ registered ─(разбор)→ awaiting_decision ─(ИТ / эксплуата�
 Ошибки: `application/problem+json` с `code` и `requestId`. OpenAPI: `/api/docs`; типы web генерируются из него.
 
 **Приём:** `INSERT ... ON CONFLICT DO NOTHING RETURNING`. Строка вернулась: в той же транзакции пишем `outbox(triage)` и `audit_log`. Не вернулась: читаем существующую, сравниваем текст после trim.
+
+**Маршрут события** имеет четыре значения:
+| Маршрут | Кто определяет | Что дальше |
+|---|---|---|
+| `it`, `facilities` | модель или диспетчер | очередь |
+| `clarification` | модель или диспетчер | вопрос заявителю |
+| `already_accepted` | приём, по ограничению БД | ничего: возвращаем номер и текущее состояние прежней заявки |
+
+`already_accepted` относится к повторному событию, а не к заявке: в `requests.route` не пишется, у прежней заявки остаётся её маршрут. Модель о нём не знает и при повторе не вызывается. В `audit_log` прежней заявки добавляется `duplicate_received`. Правило действует при любом состоянии прежней заявки, в том числе пока она ждёт уточнения.
 
 ## Worker
 1. Короткая транзакция: взять строки `pending`, срок которых наступил и lease свободен (`FOR UPDATE SKIP LOCKED`) и у заявки нет более раннего незавершённого задания, записать `lease_until` и новый `lease_token`.
