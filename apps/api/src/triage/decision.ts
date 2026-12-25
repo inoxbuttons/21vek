@@ -35,8 +35,9 @@ export interface Decision {
 /** Единственное место, где решается, применять ли маршрут без человека. */
 export function decide(input: DecisionInput, settings: DecisionSettings): Decision {
   const { route, confidence, source, keywordServices, answeredClarifications } = input;
+  // Слова обеих служб тоже конфликт: на таких текстах модель уверена напрасно, см. reports/model-before.md.
   const keywordConflict =
-    route !== 'clarification' && keywordServices.length > 0 && !keywordServices.includes(route);
+    route !== 'clarification' && keywordServices.some((service) => service !== route);
   const untrusted = source === 'simulator' || keywordConflict;
   const score = untrusted ? Math.min(confidence, UNTRUSTED_MAX_SCORE) : confidence;
 

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { ReceivedEvent, RequestView } from '../requests/requests.dto.js';
 import { sessionOf, startTestApp } from '../testing/app.js';
-import { TriageJob } from './triage.job.js';
+import { TRIAGE_LEASE_SECONDS, TriageJob } from './triage.job.js';
 import { TriageModule } from './triage.module.js';
 import type { TriageAnswer } from './triage.types.js';
 
@@ -281,12 +281,12 @@ describe('lease', () => {
   it('взятое задание не достаётся второму worker, после истечения достаётся', async () => {
     await register(E01);
     const outbox = app.get(OutboxService);
-    const first = await outbox.claim('triage');
+    const first = await outbox.claim(['triage'], TRIAGE_LEASE_SECONDS);
     expect(first).not.toBeNull();
-    expect(await outbox.claim('triage')).toBeNull();
+    expect(await outbox.claim(['triage'], TRIAGE_LEASE_SECONDS)).toBeNull();
 
     await expireLease();
-    const second = await outbox.claim('triage');
+    const second = await outbox.claim(['triage'], TRIAGE_LEASE_SECONDS);
     expect(second).toMatchObject({ id: first!.id });
     // Опоздавший первый worker уже не может записать итог.
     expect(await outbox.complete(db.manager, first!)).toBe(false);

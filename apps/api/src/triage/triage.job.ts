@@ -10,6 +10,8 @@ import { TriageService, type TriageOutcome } from './triage.service.js';
 import type { TriageInput } from './triage.types.js';
 
 const RETRY_SECONDS = 10;
+/** Больше наибольшего таймаута модели (80 с). */
+export const TRIAGE_LEASE_SECONDS = 90;
 
 @Injectable()
 export class TriageJob {
@@ -30,7 +32,7 @@ export class TriageJob {
 
   /** Разбирает одну заявку. `false`: заданий сейчас нет. */
   async processNext(): Promise<boolean> {
-    const job = await this.outbox.claim('triage');
+    const job = await this.outbox.claim(['triage'], TRIAGE_LEASE_SECONDS);
     if (!job) return false;
     try {
       const input = await this.loadInput(job.requestId);
@@ -47,7 +49,7 @@ export class TriageJob {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Неизвестная ошибка';
       this.logger.error(`Разбор заявки ${job.requestId}: ${message}`);
-      await this.outbox.retryLater(job, message, RETRY_SECONDS);
+      await this.outbox.retryLater(this.db.manager, job, message, RETRY_SECONDS);
     }
     return true;
   }

@@ -4,7 +4,13 @@ import type { Route } from '../triage/triage.types.js';
 /** Общие для API и worker изменения заявки. Вызываются только внутри открытой транзакции. */
 
 export type AuditAction =
-  'registered' | 'duplicate_received' | 'triaged' | 'route_decided' | 'clarification_answered';
+  | 'registered'
+  | 'duplicate_received'
+  | 'triaged'
+  | 'route_decided'
+  | 'clarification_answered'
+  | 'rerouted'
+  | 'delivery_retried';
 
 export async function audit(
   manager: EntityManager,

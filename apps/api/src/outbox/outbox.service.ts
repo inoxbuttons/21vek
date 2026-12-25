@@ -1,13 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
+import type { Service } from '../triage/triage.types.js';
 
-/** Больше таймаута любого внешнего вызова, иначе живое задание забрал бы другой worker. */
-export const LEASE_SECONDS = 90;
+export type JobKind = 'triage' | 'deliver' | 'reroute';
 
 export interface OutboxJob {
   id: string;
   requestId: string;
+  kind: JobKind;
   revision: number;
+  payload: { route?: Service };
+  /** Номер текущей попытки, с единицы. */
+  attempts: number;
   leaseToken: string;
 }
 
@@ -18,8 +22,9 @@ export class OutboxService {
   /**
    * Берёт одно задание на время lease. Один UPDATE и есть короткая транзакция:
    * внешний вызов идёт уже после неё. Если worker упадёт, задание освободится само.
+   * Lease должен быть больше таймаута вызова, иначе живое задание заберёт другой worker.
    */
-  async claim(kind: 'triage'): Promise<OutboxJob | null> {
+  async claim(kinds: JobKind[], leaseSeconds: number): Promise<OutboxJob | null> {
     // Для UPDATE TypeORM возвращает пару [строки, количество].
     const [jobs] = await this.db.query<[OutboxJob[], number]>(
       `UPDATE app.outbox
@@ -27,7 +32,7 @@ export class OutboxService {
            attempts = attempts + 1
        WHERE id = (
          SELECT o.id FROM app.outbox o
-         WHERE o.kind = $1 AND o.status = 'pending' AND o.next_attempt_at <= now()
+         WHERE o.kind = ANY($1) AND o.status = 'pending' AND o.next_attempt_at <= now()
            AND (o.lease_until IS NULL OR o.lease_until < now())
            -- Задания одной заявки идут строго по порядку.
            AND NOT EXISTS (SELECT 1 FROM app.outbox earlier
@@ -37,8 +42,9 @@ export class OutboxService {
          LIMIT 1
          FOR UPDATE SKIP LOCKED
        )
-       RETURNING id, request_id AS "requestId", revision, lease_token AS "leaseToken"`,
-      [kind, LEASE_SECONDS],
+       RETURNING id, request_id AS "requestId", kind, revision, payload, attempts,
+                 lease_token AS "leaseToken"`,
+      [kinds, leaseSeconds],
     );
     return jobs[0] ?? null;
   }
@@ -54,13 +60,28 @@ export class OutboxService {
     return updated === 1;
   }
 
-  async retryLater(job: OutboxJob, error: string, delaySeconds: number): Promise<void> {
-    await this.db.query(
+  async retryLater(
+    manager: EntityManager,
+    job: OutboxJob,
+    error: string,
+    delaySeconds: number,
+  ): Promise<void> {
+    await manager.query(
       `UPDATE app.outbox
        SET next_attempt_at = now() + make_interval(secs => $3), last_error = $4,
            lease_until = NULL, lease_token = NULL
        WHERE id = $1 AND lease_token = $2`,
       [job.id, job.leaseToken, delaySeconds, error],
+    );
+  }
+
+  /** Повтор не поможет: дальше решает диспетчер. */
+  async fail(manager: EntityManager, job: OutboxJob, error: string): Promise<void> {
+    await manager.query(
+      `UPDATE app.outbox
+       SET status = 'failed', last_error = $3, lease_until = NULL, lease_token = NULL
+       WHERE id = $1 AND lease_token = $2`,
+      [job.id, job.leaseToken, error],
     );
   }
 }

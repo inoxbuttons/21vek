@@ -168,7 +168,7 @@ describe('просмотр', () => {
     const hidden = await get(mhc, `/${foreign.id}`).expect(404);
     expect(hidden.body).toMatchObject({ code: 'not_found' });
     const card = await get(dispatcher, `/${foreign.id}`).expect(200);
-    expect(card.body).toEqual(foreign);
+    expect(card.body).toEqual({ ...foreign, attempts: [] });
   });
 
   it('фильтр по статусу и страницы, новые сверху', async () => {
@@ -206,5 +206,14 @@ describe('просмотр', () => {
     await get(mhc, '/not-a-uuid').expect(400);
     await get(mhc, '/019b0000-0000-7000-8000-000000000000').expect(404);
     await get('').expect(401);
+  });
+});
+
+describe('демо-режим', () => {
+  it('без DEMO_MODE маршрута нет, администратору он закрыт всегда', async () => {
+    const mode = (cookie: string) =>
+      request(app.getHttpServer()).get('/api/v1/demo/queue-mode').set('Cookie', cookie);
+    await mode(dispatcher).expect(404);
+    await mode(mhc).expect(403);
   });
 });

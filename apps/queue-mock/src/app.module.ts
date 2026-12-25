@@ -7,6 +7,8 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { Pool } from 'pg';
+import { QueueController } from './queue.controller.js';
+import { TasksService } from './tasks.service.js';
 
 @Controller('health')
 class HealthController {
@@ -20,8 +22,9 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController],
+  controllers: [HealthController, QueueController],
   providers: [
+    TasksService,
     {
       provide: Pool,
       useFactory: () => {

@@ -8,13 +8,15 @@ import {
   createRequestSchema,
   decisionSchema,
   listRequestsSchema,
+  rerouteSchema,
   type ClarificationRequest,
   type CreateRequest,
   type DecisionRequest,
   type ListRequests,
   type ReceivedEvent,
   type RequestPage,
-  type RequestView,
+  type RequestCard,
+  type RerouteRequest,
 } from './requests.dto.js';
 import { RequestsService } from './requests.service.js';
 
@@ -46,7 +48,7 @@ export class RequestsController {
   get(
     @CurrentUser() user: User,
     @Param('id', { schema: z.uuid() }) id: string,
-  ): Promise<RequestView> {
+  ): Promise<RequestCard> {
     return this.requests.get(user, id);
   }
 
@@ -57,7 +59,7 @@ export class RequestsController {
     @CurrentUser() user: User,
     @Param('id', { schema: z.uuid() }) id: string,
     @Body({ schema: decisionSchema }) body: DecisionRequest,
-  ): Promise<RequestView> {
+  ): Promise<RequestCard> {
     return this.requests.decide(user, id, body);
   }
 
@@ -68,7 +70,28 @@ export class RequestsController {
     @CurrentUser() user: User,
     @Param('id', { schema: z.uuid() }) id: string,
     @Body({ schema: clarificationSchema }) body: ClarificationRequest,
-  ): Promise<RequestView> {
+  ): Promise<RequestCard> {
     return this.requests.answer(user, id, body);
+  }
+
+  @Post(':id/reroute')
+  @Roles('dispatcher')
+  @HttpCode(200)
+  reroute(
+    @CurrentUser() user: User,
+    @Param('id', { schema: z.uuid() }) id: string,
+    @Body({ schema: rerouteSchema }) body: RerouteRequest,
+  ): Promise<RequestCard> {
+    return this.requests.reroute(user, id, body);
+  }
+
+  @Post(':id/delivery/retry')
+  @Roles('dispatcher')
+  @HttpCode(200)
+  retryDelivery(
+    @CurrentUser() user: User,
+    @Param('id', { schema: z.uuid() }) id: string,
+  ): Promise<RequestCard> {
+    return this.requests.retryDelivery(user, id);
   }
 }

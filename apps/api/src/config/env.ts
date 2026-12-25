@@ -10,6 +10,10 @@ const envSchema = z.object({
   OLLAMA_MODEL: z.string().min(1).default('qwen3:8b'),
   // Верхняя граница меньше lease в outbox (90 с), иначе разбор начал бы второй worker.
   OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(100).max(80_000).default(60_000),
+  QUEUE_URL: z.url({ protocol: /^https?$/ }).default('http://127.0.0.1:3200'),
+  // Меньше lease доставки (20 с), иначе ту же заявку одновременно отправил бы второй worker.
+  QUEUE_TIMEOUT_MS: z.coerce.number().int().min(100).max(15_000).default(5_000),
+  DEMO_MODE: z.stringbool().default(false),
   AUTO_DISPATCH_ENABLED: z.stringbool().default(true),
   // Выше 0.5: этим значением ограничен score имитатора и спорных ответов, они всегда идут диспетчеру.
   AUTO_DISPATCH_MIN_SCORE: z.coerce.number().gt(0.5).max(1).default(0.8),

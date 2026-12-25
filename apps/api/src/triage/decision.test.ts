@@ -29,8 +29,11 @@ describe('правило автоматического решения', () => {
     expect(run({ keywordServices: ['facilities'], confidence: 0.3 }).score).toBe(0.3);
   });
 
-  it('слова обеих служб, отсутствие слов и маршрут «уточнение» конфликтом не считаются', () => {
-    expect(run({ keywordServices: ['it', 'facilities'] }).handoffReason).toBeNull();
+  it('слова обеих служб: спорная заявка, решает диспетчер', () => {
+    expect(run({ keywordServices: ['it', 'facilities'] }).handoffReason).toBe('keyword_conflict');
+  });
+
+  it('отсутствие слов и маршрут «уточнение» конфликтом не считаются', () => {
     expect(run({ keywordServices: [] }).handoffReason).toBeNull();
     expect(run({ route: 'clarification' }).handoffReason).toBeNull();
   });

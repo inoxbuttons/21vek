@@ -39,7 +39,14 @@ export type DecisionRequest = z.infer<typeof decisionSchema>;
 export const clarificationSchema = z.object({ answer: text(5000), revision });
 export type ClarificationRequest = z.infer<typeof clarificationSchema>;
 
-/** Предложение модели или имитатора для текущей revision. */
+export const rerouteSchema = z.object({
+  route: z.enum(['it', 'facilities']),
+  reason: text(1000),
+  revision,
+});
+export type RerouteRequest = z.infer<typeof rerouteSchema>;
+
+/** Последнее предложение модели или имитатора. */
 export interface TriageView {
   route: Route;
   confidence: number;
@@ -52,6 +59,8 @@ export interface TriageView {
   /** Почему решает диспетчер. `null`: маршрут применён автоматически. */
   handoffReason: HandoffReason | null;
 }
+
+export type DeliveryState = 'pending' | 'delivered' | 'failed';
 
 export interface RequestView {
   id: string;
@@ -66,9 +75,32 @@ export interface RequestView {
   revision: number;
   triage: TriageView | null;
   clarifications: { revision: number; question: string; answer: string | null }[];
-  delivery: 'not_queued' | 'pending' | 'delivered' | 'failed';
+  delivery: 'not_queued' | DeliveryState;
+  /** Дошло ли до очереди последнее исправление маршрута. `null`: маршрут не исправляли. */
+  reroute: DeliveryState | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface DeliveryAttempt {
+  kind: 'deliver' | 'reroute';
+  attempt: number;
+  startedAt: Date;
+  durationMs: number;
+  httpStatus: number | null;
+  error: string | null;
+}
+
+/** Карточка: заявка и последние попытки доставки, новые сверху. */
+export interface RequestCard extends RequestView {
+  attempts: DeliveryAttempt[];
+}
+
+export interface UndeliveredByClinic {
+  clinic: string;
+  registeredNotDelivered: number;
+  waitingForQueue: number;
+  waitingForPeopleOrTriage: number;
 }
 
 export interface RequestPage {

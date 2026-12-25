@@ -1,0 +1,26 @@
+[
+  {
+    "eventId": "E01",
+    "clinic": "mhc",
+    "text": "Не печатает принтер регистратуры",
+    "expected": "it"
+  },
+  {
+    "eventId": "E02",
+    "clinic": "children",
+    "text": "Протекает кран в подсобке",
+    "expected": "facilities"
+  },
+  {
+    "eventId": "E03",
+    "clinic": "mhc",
+    "text": "В кабинете опять проблема",
+    "expected": "clarification"
+  },
+  {
+    "eventId": "E01",
+    "clinic": "mhc",
+    "text": "Не печатает принтер регистратуры",
+    "expected": "already_accepted"
+  }
+]

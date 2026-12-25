@@ -1,3 +1,6 @@
 pnpm-lock.yaml
 dist
 *.md
+reports
+test-results
+playwright-report
