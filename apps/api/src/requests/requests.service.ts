@@ -7,12 +7,15 @@ import {
 import { DataSource, type EntityManager } from 'typeorm';
 import type { User } from '../auth/user.entity.js';
 import type {
+  ClarificationRequest,
   CreateRequest,
+  DecisionRequest,
   ListRequests,
   ReceivedEvent,
   RequestPage,
   RequestView,
 } from './requests.dto.js';
+import { applyRoute, audit, enqueueTriage } from './transitions.js';
 
 /** Состояние доставки выводится из outbox: в самой заявке его нет, чтобы не путать с регистрацией. */
 const SELECT_REQUEST = `
@@ -20,6 +23,16 @@ const SELECT_REQUEST = `
          r.decided_by AS "decidedBy", r.reply_text AS "replyText", r.revision,
          json_build_object('code', c.code, 'name', c.name) AS clinic,
          COALESCE(CASE d.status WHEN 'done' THEN 'delivered' ELSE d.status END, 'not_queued') AS delivery,
+         (SELECT json_build_object(
+                   'route', t.route, 'confidence', t.confidence, 'score', t.score,
+                   'replyDraft', t.reply_draft, 'reason', t.reason, 'source', t.source,
+                   'model', t.model, 'fallbackReason', t.fallback_reason,
+                   'handoffReason', t.handoff_reason)
+          FROM app.triage_results t
+          WHERE t.request_id = r.id AND t.revision = r.revision) AS triage,
+         COALESCE((SELECT json_agg(json_build_object('revision', q.revision, 'question', q.question,
+                                                     'answer', q.answer) ORDER BY q.revision)
+                   FROM app.clarifications q WHERE q.request_id = r.id), '[]') AS clarifications,
          r.created_at AS "createdAt", r.updated_at AS "updatedAt"
   FROM app.requests r
   JOIN app.clinics c ON c.id = r.clinic_id
@@ -53,11 +66,8 @@ export class RequestsService {
       );
       if (!created) return this.acceptRepeat(manager, user.id, clinic.id, event);
 
-      await manager.query(
-        `INSERT INTO app.outbox (request_id, kind, revision) VALUES ($1, 'triage', $2)`,
-        [created.id, created.revision],
-      );
-      await this.audit(manager, created.id, user.id, 'registered');
+      await enqueueTriage(manager, created.id, created.revision);
+      await audit(manager, created.id, user.id, 'registered');
       const [request] = await manager.query<RequestView[]>(`${SELECT_REQUEST} WHERE r.id = $1`, [
         created.id,
       ]);
@@ -96,6 +106,55 @@ export class RequestsService {
     return request;
   }
 
+  async decide(user: User, id: string, decision: DecisionRequest): Promise<RequestView> {
+    await this.db.transaction(async (manager) => {
+      await this.lock(manager, user, id, 'awaiting_decision', decision.revision);
+      await applyRoute(manager, { requestId: id, ...decision, dispatcherId: user.id });
+    });
+    return this.get(user, id);
+  }
+
+  /** Ответ заявителя начинает новую revision: заявка разбирается заново вместе с ответом. */
+  async answer(user: User, id: string, body: ClarificationRequest): Promise<RequestView> {
+    await this.db.transaction(async (manager) => {
+      await this.lock(manager, user, id, 'needs_clarification', body.revision);
+      await manager.query(
+        `UPDATE app.clarifications SET answer = $3, answered_by = $4, answered_at = now()
+         WHERE request_id = $1 AND revision = $2`,
+        [id, body.revision, body.answer, user.id],
+      );
+      await manager.query(
+        `UPDATE app.requests
+         SET status = 'registered', route = NULL, decided_by = NULL, reply_text = NULL,
+             revision = revision + 1, updated_at = now()
+         WHERE id = $1`,
+        [id],
+      );
+      await enqueueTriage(manager, id, body.revision + 1);
+      await audit(manager, id, user.id, 'clarification_answered', { revision: body.revision });
+    });
+    return this.get(user, id);
+  }
+
+  /** Блокирует заявку до конца транзакции: из двух одновременных решений пройдёт одно. */
+  private async lock(
+    manager: EntityManager,
+    user: User,
+    id: string,
+    status: RequestView['status'],
+    revision: number,
+  ): Promise<void> {
+    const [current] = await manager.query<Pick<RequestView, 'status' | 'revision'>[]>(
+      `SELECT status, revision FROM app.requests
+       WHERE id = $1 AND ($2::int IS NULL OR clinic_id = $2) FOR UPDATE`,
+      [id, clinicScope(user)],
+    );
+    if (!current) throw new NotFoundException('Заявка не найдена');
+    if (current.status !== status || current.revision !== revision) {
+      throw new ConflictException('Заявка уже изменилась, обновите карточку');
+    }
+  }
+
   private async acceptRepeat(
     manager: EntityManager,
     actorId: number,
@@ -109,19 +168,7 @@ export class RequestsService {
     if (request!.text !== event.text) {
       throw new ConflictException('Событие с этим ID уже принято с другим текстом');
     }
-    await this.audit(manager, request!.id, actorId, 'duplicate_received');
+    await audit(manager, request!.id, actorId, 'duplicate_received');
     return { route: 'already_accepted', request: request! };
-  }
-
-  private async audit(
-    manager: EntityManager,
-    requestId: string,
-    actorId: number,
-    action: 'registered' | 'duplicate_received',
-  ): Promise<void> {
-    await manager.query(
-      'INSERT INTO app.audit_log (request_id, actor_id, action) VALUES ($1, $2, $3)',
-      [requestId, actorId, action],
-    );
   }
 }

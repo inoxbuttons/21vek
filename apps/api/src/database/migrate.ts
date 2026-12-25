@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 import { Initial1766620800000 } from './migrations/1766620800000-initial.js';
+import { HandoffReason1766707200000 } from './migrations/1766707200000-handoff-reason.js';
 import { seed } from './seed.js';
 
 /** Приводит БД к текущей схеме и добавляет учебные записи. Повторный запуск безопасен. */
@@ -9,7 +10,7 @@ export async function migrateAndSeed(databaseUrl: string, seedPassword: string):
     url: databaseUrl,
     schema: 'app',
     synchronize: false,
-    migrations: [Initial1766620800000],
+    migrations: [Initial1766620800000, HandoffReason1766707200000],
   });
   await dataSource.initialize();
   try {

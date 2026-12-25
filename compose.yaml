@@ -63,6 +63,13 @@ services:
     environment:
       <<: *api-env
       PORT: 3101
+      TRIAGE_PROVIDER: ${TRIAGE_PROVIDER:-ollama}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      AUTO_DISPATCH_ENABLED: ${AUTO_DISPATCH_ENABLED:-true}
+      AUTO_DISPATCH_MIN_SCORE: ${AUTO_DISPATCH_MIN_SCORE:-0.8}
+    # На Linux это имя не определено само, в Docker Desktop уже есть.
+    extra_hosts: ['host.docker.internal:host-gateway']
     healthcheck:
       <<: *node-health
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3101/api/v1/health/ready']

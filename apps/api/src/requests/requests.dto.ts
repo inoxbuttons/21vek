@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { text } from '../common/text.js';
+import type { HandoffReason } from '../triage/decision.js';
+import type { Route, TriageSource } from '../triage/triage.types.js';
 
 export const REQUEST_STATUSES = [
   'registered',
@@ -6,15 +9,6 @@ export const REQUEST_STATUSES = [
   'needs_clarification',
   'confirmed',
 ] as const;
-
-/** PostgreSQL не хранит нулевой символ в text: без проверки такой ввод дал бы 500. */
-const text = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .refine((value) => !value.includes('\0'), 'Недопустимый символ');
 
 export const createRequestSchema = z.object({
   eventId: text(100),
@@ -32,6 +26,33 @@ export const listRequestsSchema = z.object({
 });
 export type ListRequests = z.infer<typeof listRequestsSchema>;
 
+/** `revision`, которую видел сотрудник: решение по устаревшей карточке отклоняется. */
+const revision = z.number().int().min(1);
+
+export const decisionSchema = z.object({
+  route: z.enum(['it', 'facilities', 'clarification']),
+  replyText: text(1000),
+  revision,
+});
+export type DecisionRequest = z.infer<typeof decisionSchema>;
+
+export const clarificationSchema = z.object({ answer: text(5000), revision });
+export type ClarificationRequest = z.infer<typeof clarificationSchema>;
+
+/** Предложение модели или имитатора для текущей revision. */
+export interface TriageView {
+  route: Route;
+  confidence: number;
+  score: number;
+  replyDraft: string;
+  reason: string;
+  source: TriageSource;
+  model: string;
+  fallbackReason: string | null;
+  /** Почему решает диспетчер. `null`: маршрут применён автоматически. */
+  handoffReason: HandoffReason | null;
+}
+
 export interface RequestView {
   id: string;
   number: number;
@@ -39,10 +60,12 @@ export interface RequestView {
   clinic: { code: string; name: string };
   text: string;
   status: (typeof REQUEST_STATUSES)[number];
-  route: 'it' | 'facilities' | 'clarification' | null;
+  route: Route | null;
   decidedBy: 'auto' | 'dispatcher' | null;
   replyText: string | null;
   revision: number;
+  triage: TriageView | null;
+  clarifications: { revision: number; question: string; answer: string | null }[];
   delivery: 'not_queued' | 'pending' | 'delivered' | 'failed';
   createdAt: Date;
   updatedAt: Date;

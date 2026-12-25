@@ -25,6 +25,14 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...valid, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
   });
 
+  it('не даёт опустить порог до score имитатора', () => {
+    expect(() => parseEnv({ ...valid, AUTO_DISPATCH_MIN_SCORE: '0.5' })).toThrow(/MIN_SCORE/);
+    expect(parseEnv({ ...valid, AUTO_DISPATCH_ENABLED: 'false' })).toMatchObject({
+      AUTO_DISPATCH_ENABLED: false,
+      AUTO_DISPATCH_MIN_SCORE: 0.8,
+    });
+  });
+
   it('отклоняет неверный порт', () => {
     expect(() => parseEnv({ ...valid, PORT: '99999' })).toThrow(/PORT/);
   });

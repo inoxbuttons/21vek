@@ -26,7 +26,7 @@ class ProbeController {
 let app: INestApplication<Server>;
 
 beforeAll(async () => {
-  app = await startTestApp([ProbeController]);
+  app = await startTestApp({ controllers: [ProbeController] });
 });
 afterAll(() => app.close());
 

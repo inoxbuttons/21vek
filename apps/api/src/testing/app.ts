@@ -5,14 +5,19 @@ import request from 'supertest';
 import { configureHttp } from '../bootstrap.js';
 import { appUrl, TEST_PASSWORD } from './database.js';
 
-/** Настоящее приложение на тестовой базе. `controllers` добавляет маршруты только для проверки. */
-export async function startTestApp(controllers: Type[] = []): Promise<INestApplication<Server>> {
+/** Настоящее приложение на тестовой базе. `extra` добавляет то, чего нет в API: пробные маршруты, worker. */
+export async function startTestApp(
+  extra: { imports?: Type[]; controllers?: Type[] } = {},
+): Promise<INestApplication<Server>> {
   // Конфигурация читается при импорте модуля, поэтому окружение задаётся до него.
   process.env.DATABASE_URL = appUrl();
   process.env.JWT_SECRET = 'test-secret-'.repeat(4);
   process.env.LOG_LEVEL = 'fatal';
   const { AppModule } = await import('../app.module.js');
-  const module = await Test.createTestingModule({ imports: [AppModule], controllers }).compile();
+  const module = await Test.createTestingModule({
+    imports: [AppModule, ...(extra.imports ?? [])],
+    controllers: extra.controllers ?? [],
+  }).compile();
   const app = module.createNestApplication<INestApplication<Server>>({ logger: false });
   configureHttp(app);
   // Без открытого порта supertest запускал бы и закрывал сервер на каждый запрос, мешая параллельным.

@@ -5,6 +5,14 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3100),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   JWT_SECRET: z.string().min(32),
+  TRIAGE_PROVIDER: z.enum(['ollama', 'simulator']).default('ollama'),
+  OLLAMA_URL: z.url({ protocol: /^https?$/ }).default('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: z.string().min(1).default('qwen3:8b'),
+  // Верхняя граница меньше lease в outbox (90 с), иначе разбор начал бы второй worker.
+  OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(100).max(80_000).default(60_000),
+  AUTO_DISPATCH_ENABLED: z.stringbool().default(true),
+  // Выше 0.5: этим значением ограничен score имитатора и спорных ответов, они всегда идут диспетчеру.
+  AUTO_DISPATCH_MIN_SCORE: z.coerce.number().gt(0.5).max(1).default(0.8),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 
