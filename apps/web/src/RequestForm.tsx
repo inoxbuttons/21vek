@@ -38,6 +38,7 @@ export function RequestForm({ clinic, onOpen }: { clinic: string; onOpen: (id: s
             className={inputClass}
             rows={3}
             required
+            aria-describedby="no-patient-data"
             maxLength={5000}
             value={text}
             onChange={(event) => {
@@ -47,6 +48,9 @@ export function RequestForm({ clinic, onOpen }: { clinic: string; onOpen: (id: s
             }}
           />
         </Field>
+        <p id="no-patient-data" className="text-sm text-slate-700">
+          Не указывайте данные пациентов: имена, телефоны, диагнозы.
+        </p>
         <ErrorText error={send.error} />
         <Button type="submit" disabled={send.isPending}>
           {send.isPending ? 'Отправляем…' : 'Отправить заявку'}

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { text } from '../common/text.js';
 import type { Env } from '../config/env.js';
+import { SERVICE_REPLIES } from './replies.js';
 import type { TriageAnswer, TriageInput, TriageProvider } from './triage.types.js';
 
 const INSTRUCTION = `Ты помогаешь распределять внутренние заявки сотрудников клиник.
@@ -18,7 +19,7 @@ const INSTRUCTION = `Ты помогаешь распределять внутр
 reason: одно короткое предложение, почему выбран route.
 confidence: число от 0 до 1, насколько ты уверен, что route выбран верно. Это не оценка понятности заявки.
 Для clarification: если предмет поломки не назван, вопрос точно нужен, и confidence высокий, от 0.9. Если подходят две службы или ты колеблешься, confidence ниже 0.7.
-replyDraft: короткий вежливый ответ заявителю на русском языке. Для clarification это один конкретный вопрос. Для it и facilities: что заявка принята и какой службе она относится. Не обещай сроков, не давай медицинских советов, не придумывай фактов.`;
+replyDraft: для clarification один короткий вежливый вопрос заявителю на русском языке, без медицинских советов и выдуманных фактов. Для it и facilities напиши «Заявка принята».`;
 
 /** Ограничивает вывод модели. Диапазоны и длину Ollama не гарантирует, их проверяет `answerSchema`. */
 const FORMAT = {
@@ -65,7 +66,9 @@ export class OllamaTriageProvider implements TriageProvider {
     const body = await this.chat(input);
     try {
       const { message } = responseSchema.parse(JSON.parse(body));
-      return answerSchema.parse(JSON.parse(message.content));
+      const answer = answerSchema.parse(JSON.parse(message.content));
+      if (answer.route === 'clarification') return answer;
+      return { ...answer, replyDraft: SERVICE_REPLIES[answer.route] };
     } catch {
       throw new ModelError('invalid_response');
     }

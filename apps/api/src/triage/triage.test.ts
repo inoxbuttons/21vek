@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { OutboxService } from '../outbox/outbox.service.js';
 import type { ReceivedEvent, RequestView } from '../requests/requests.dto.js';
 import { sessionOf, startTestApp } from '../testing/app.js';
+import { SERVICE_REPLIES } from './replies.js';
 import { TRIAGE_LEASE_SECONDS, TriageJob } from './triage.job.js';
 import { TriageModule } from './triage.module.js';
 import type { TriageAnswer } from './triage.types.js';
@@ -16,7 +17,7 @@ const E03 = { eventId: 'E03', clinic: 'mhc', text: 'В кабинете опят
 const IT: TriageAnswer = {
   route: 'it',
   confidence: 0.95,
-  replyDraft: 'Заявка принята ИТ-службой.',
+  replyDraft: 'Направлена в технический отдел.',
   reason: 'Оргтехника',
 };
 const QUESTION: TriageAnswer = {
@@ -114,7 +115,8 @@ describe('автоматическое решение', () => {
       status: 'confirmed',
       route: 'it',
       decidedBy: 'auto',
-      replyText: IT.replyDraft,
+      // Текст модели о службе не используется: он обещал бы доставку, которой ещё не было.
+      replyText: SERVICE_REPLIES.it,
       delivery: 'pending',
       triage: { source: 'ollama', model: 'qwen3:8b', score: 0.95, handoffReason: null },
     });

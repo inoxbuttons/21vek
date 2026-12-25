@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { UNTRUSTED_MAX_SCORE } from './decision.js';
 import { servicesByKeywords } from './keywords.js';
+import { SERVICE_REPLIES } from './replies.js';
 import type { Route, TriageAnswer, TriageInput, TriageProvider } from './triage.types.js';
 
 const REPLIES: Record<Route, string> = {
-  it: 'Заявка принята и относится к ИТ-службе.',
-  facilities: 'Заявка принята и относится к службе эксплуатации.',
+  ...SERVICE_REPLIES,
   clarification: 'Уточните, пожалуйста, что именно сломалось и где это находится.',
 };
 
