@@ -11,7 +11,10 @@ export const REQUEST_STATUSES = [
 ] as const;
 
 export const createRequestSchema = z.object({
-  eventId: text(100),
+  /** Есть у событий внешних систем. Форма его не присылает: ID создаёт сервер, повтор ищется по тексту. */
+  eventId: text(100).optional(),
+  /** Заявка с тем же текстом, которую человек видел и подтвердил, что у него другой случай. */
+  notDuplicateOf: z.uuid().optional(),
   /** Код клиники. Только сверяется с учётной записью, права по нему не определяются. */
   clinic: text(50),
   text: text(5000),

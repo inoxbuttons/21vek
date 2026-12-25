@@ -12,7 +12,7 @@ import { DemoPanel } from './DemoPanel';
 import { DELIVERY, HANDOFF, ROUTES, STATUSES } from './labels';
 import { RequestDetails } from './RequestDetails';
 import { RequestForm } from './RequestForm';
-import { Badge, Button, ErrorText, Field, inputClass, type Tone } from './ui';
+import { Badge, Button, dateTime, ErrorText, Field, inputClass, type Tone } from './ui';
 
 const REFRESH_MS = 3000;
 
@@ -120,7 +120,7 @@ export function Workspace({ profile }: { profile: Profile }) {
                   onClick={() => setOpenId(item.id)}
                 >
                   <span className="block text-sm text-slate-700">
-                    № {item.number}, {item.clinic.name}, {item.eventId}
+                    № {item.number}, {item.clinic.name}, {dateTime(item.createdAt)}
                   </span>
                   <span className="line-clamp-2 break-words">{item.text}</span>
                   <span className="mt-1 flex flex-wrap gap-1.5">

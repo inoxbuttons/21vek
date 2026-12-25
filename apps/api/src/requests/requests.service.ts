@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { User } from '../auth/user.entity.js';
 import type {
@@ -19,6 +20,7 @@ import type {
   RerouteRequest,
   UndeliveredByClinic,
 } from './requests.dto.js';
+import { normalizeText, SAME_TEXT_HOURS } from './same-text.js';
 import { applyRoute, audit, enqueueTriage } from './transitions.js';
 
 /** Состояние доставки выводится из outbox: в самой заявке его нет, чтобы не путать с регистрацией. */
@@ -73,14 +75,25 @@ export class RequestsService {
     }
 
     return this.db.transaction(async (manager) => {
+      if (!event.eventId) {
+        const same = await this.findSameText(manager, clinic.id, event.text);
+        // После подтверждения «другой случай» повтор того же запроса найдёт уже новую заявку.
+        if (same && same.id !== event.notDuplicateOf) {
+          await audit(manager, same.id, user.id, 'duplicate_received', { matchedBy: 'text' });
+          return { route: 'already_accepted', request: same };
+        }
+      }
+      const eventId = event.eventId ?? `FORM-${randomUUID()}`;
       // Дубль отсекает UNIQUE (clinic_id, event_id). Параллельный повтор ждёт здесь чужого commit.
       const [created] = await manager.query<{ id: string; revision: number }[]>(
         `INSERT INTO app.requests (event_id, clinic_id, created_by, text) VALUES ($1, $2, $3, $4)
          ON CONFLICT (clinic_id, event_id) DO NOTHING
          RETURNING id, revision`,
-        [event.eventId, clinic.id, user.id, event.text],
+        [eventId, clinic.id, user.id, event.text],
       );
-      if (!created) return this.acceptRepeat(manager, user.id, clinic.id, event);
+      if (!created) {
+        return this.acceptRepeat(manager, user.id, clinic.id, eventId, event.text);
+      }
 
       await enqueueTriage(manager, created.id, created.revision);
       await audit(manager, created.id, user.id, 'registered');
@@ -238,20 +251,39 @@ export class RequestsService {
     return current;
   }
 
+  /** Последняя заявка клиники с таким же текстом. Блокировка ставит заявки из форм одной клиники в очередь. */
+  private async findSameText(
+    manager: EntityManager,
+    clinicId: number,
+    text: string,
+  ): Promise<RequestView | undefined> {
+    // Без неё две одновременные отправки не увидели бы друг друга. Снимается сама в конце транзакции.
+    await manager.query(`SELECT pg_advisory_xact_lock(hashtext('request_form'), $1)`, [clinicId]);
+    const recent = await manager.query<RequestView[]>(
+      `${SELECT_REQUEST}
+       WHERE r.clinic_id = $1 AND r.created_at > now() - make_interval(hours => $2)
+       ORDER BY r.number DESC`,
+      [clinicId, SAME_TEXT_HOURS],
+    );
+    const wanted = normalizeText(text);
+    return recent.find((request) => normalizeText(request.text) === wanted);
+  }
+
   private async acceptRepeat(
     manager: EntityManager,
     actorId: number,
     clinicId: number,
-    event: CreateRequest,
+    eventId: string,
+    text: string,
   ): Promise<ReceivedEvent> {
     const [request] = await manager.query<RequestView[]>(
       `${SELECT_REQUEST} WHERE r.clinic_id = $1 AND r.event_id = $2`,
-      [clinicId, event.eventId],
+      [clinicId, eventId],
     );
-    if (request!.text !== event.text) {
+    if (request!.text !== text) {
       throw new ConflictException('Событие с этим ID уже принято с другим текстом');
     }
-    await audit(manager, request!.id, actorId, 'duplicate_received');
+    await audit(manager, request!.id, actorId, 'duplicate_received', { matchedBy: 'event_id' });
     return { route: 'already_accepted', request: request! };
   }
 }

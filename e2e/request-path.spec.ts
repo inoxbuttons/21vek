@@ -18,14 +18,15 @@ test('заявка принята при недоступной очереди �
   const dispatcher = await (await browser.newContext()).newPage();
   await enter(admin, 'admin-mhc');
   await enter(dispatcher, 'dispatcher');
+  // Метка нужна, чтобы второй прогон за сутки не нашёл заявку первого.
+  const text = `Не печатает принтер регистратуры, автотест ${Date.now()}`;
   const queue = dispatcher.getByLabel('Состояние очереди службы');
 
   try {
     await queue.selectOption('unavailable');
     await expect(queue).toBeEnabled();
 
-    await admin.getByLabel('Что случилось и где').fill('Не печатает принтер регистратуры');
-    await admin.getByLabel(/ID события/).fill(`E01-${Date.now()}`);
+    await admin.getByLabel('Что случилось и где').fill(text);
     await admin.getByRole('button', { name: 'Отправить заявку' }).click();
     const status = admin.getByRole('status');
     await expect(status).toContainText('Заявка зарегистрирована №');
@@ -48,6 +49,7 @@ test('заявка принята при недоступной очереди �
 
   const card = admin.getByRole('region', { name: 'Карточка заявки' });
   await expect(card).toContainText('Доставлена', { timeout: 65_000 });
-  await admin.getByRole('button', { name: 'Отправить ещё раз' }).click();
+  await admin.getByLabel('Что случилось и где').fill(text);
+  await admin.getByRole('button', { name: 'Отправить заявку' }).click();
   await expect(admin.getByRole('status')).toContainText('Ранее принятая заявка №');
 });

@@ -154,6 +154,51 @@ describe('приём', () => {
   });
 });
 
+describe('приём из формы, без ID события', () => {
+  const form = { clinic: 'mhc', text: E01.text };
+
+  it('тот же текст: прежняя заявка, регистр и знаки препинания не важны', async () => {
+    const original = await register(mhc, form);
+    expect(original.eventId).toMatch(/^FORM-/);
+    const repeat = await post(mhc, { ...form, text: 'не печатает  ПРИНТЕР регистратуры!' });
+    expect(repeat.status).toBe(200);
+    expect(repeat.body).toEqual({ route: 'already_accepted', request: original });
+    expect(await stored()).toMatchObject({ requests: 1, outbox: 1, duplicates: 1 });
+  });
+
+  it('20 одновременных отправок дают одну заявку', async () => {
+    const responses = await Promise.all(Array.from({ length: 20 }, () => post(mhc, form)));
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(1);
+    expect(await stored()).toMatchObject({ requests: 1, outbox: 1 });
+  });
+
+  it('другой случай создаёт новую заявку, повтор подтверждения третью не создаёт', async () => {
+    const first = await register(mhc, form);
+    const confirmed = { ...form, notDuplicateOf: first.id };
+    const second = await register(mhc, confirmed);
+    expect(second.id).not.toBe(first.id);
+    const repeat = await post(mhc, confirmed).expect(200);
+    expect((repeat.body as ReceivedEvent).request.id).toBe(second.id);
+    expect(await stored()).toMatchObject({ requests: 2 });
+  });
+
+  it('другой текст, другая клиника и прошедшие сутки повтором не считаются', async () => {
+    const { id } = await register(mhc, form);
+    await register(mhc, { ...form, text: 'Не печатает принтер в кабинете 5' });
+    await register(children, { ...form, clinic: 'children' });
+    await db.query(
+      `UPDATE app.requests SET created_at = now() - interval '25 hours' WHERE id = $1`,
+      [id],
+    );
+    await register(mhc, form);
+  });
+
+  it('события с разными ID и одинаковым текстом остаются разными', async () => {
+    await register(mhc, E01);
+    await register(mhc, { ...E01, eventId: 'E04' });
+  });
+});
+
 describe('просмотр', () => {
   it('администратор видит только свою клинику, диспетчер все', async () => {
     const own = await register(mhc, E01);

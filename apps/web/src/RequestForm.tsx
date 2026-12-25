@@ -1,17 +1,24 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, type ReceivedEvent } from './api';
-import { Button, ErrorText, Field, inputClass } from './ui';
+import { Button, dateTime, ErrorText, Field, inputClass } from './ui';
 
-const newEventId = () => `WEB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+interface NewRequest {
+  text: string;
+  /** Человек видел эту заявку с тем же текстом и подтвердил, что у него другой случай. */
+  notDuplicateOf?: string;
+}
 
 export function RequestForm({ clinic, onOpen }: { clinic: string; onOpen: (id: string) => void }) {
   const client = useQueryClient();
-  const [eventId, setEventId] = useState(newEventId);
   const [text, setText] = useState('');
   const send = useMutation({
-    mutationFn: () => api<ReceivedEvent>('/requests', 'POST', { eventId, clinic, text }),
-    onSuccess: () => client.invalidateQueries(),
+    mutationFn: (request: NewRequest) =>
+      api<ReceivedEvent>('/requests', 'POST', { clinic, ...request }),
+    onSuccess: ({ route }) => {
+      if (!route) setText('');
+      return client.invalidateQueries();
+    },
   });
   const received = send.data;
   const repeated = received?.route === 'already_accepted';
@@ -23,7 +30,7 @@ export function RequestForm({ clinic, onOpen }: { clinic: string; onOpen: (id: s
         className="mt-3 space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
-          send.mutate();
+          send.mutate({ text });
         }}
       >
         <Field label="Что случилось и где">
@@ -33,36 +40,17 @@ export function RequestForm({ clinic, onOpen }: { clinic: string; onOpen: (id: s
             required
             maxLength={5000}
             value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-        </Field>
-        <Field label="ID события (при повторе не меняйте)">
-          <input
-            className={inputClass}
-            required
-            maxLength={100}
-            value={eventId}
-            onChange={(event) => setEventId(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              // Сообщение о повторе относилось к прежнему тексту.
+              if (repeated) send.reset();
+            }}
           />
         </Field>
         <ErrorText error={send.error} />
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={send.isPending}>
-            {send.isPending ? 'Отправляем…' : received ? 'Отправить ещё раз' : 'Отправить заявку'}
-          </Button>
-          {received && (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                send.reset();
-                setText('');
-                setEventId(newEventId());
-              }}
-            >
-              Новая заявка
-            </Button>
-          )}
-        </div>
+        <Button type="submit" disabled={send.isPending}>
+          {send.isPending ? 'Отправляем…' : 'Отправить заявку'}
+        </Button>
       </form>
       <div role="status">
         {received && (
@@ -75,7 +63,7 @@ export function RequestForm({ clinic, onOpen }: { clinic: string; onOpen: (id: s
             </p>
             <p className="mt-1">
               {repeated
-                ? 'Это событие уже приняли, вторая заявка не создана.'
+                ? `Заявку с таким текстом уже приняли ${dateTime(received.request.createdAt)}. Вторая не создана.`
                 : 'Она сохранена и не потеряется, даже если служба сейчас недоступна.'}
             </p>
             <button
@@ -85,6 +73,16 @@ export function RequestForm({ clinic, onOpen }: { clinic: string; onOpen: (id: s
             >
               Открыть заявку
             </button>
+            {repeated && (
+              <Button
+                variant="secondary"
+                className="mt-2 w-full"
+                disabled={send.isPending}
+                onClick={() => send.mutate({ text, notDuplicateOf: received.request.id })}
+              >
+                Это другой случай, создать новую
+              </Button>
+            )}
           </div>
         )}
       </div>
