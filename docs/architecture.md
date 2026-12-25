@@ -8,6 +8,7 @@
 | Web | `apps/web` | React, Vite, TanStack Query, Tailwind, shadcn/ui; nginx проксирует `/api` |
 | API | `apps/api`, `main.ts` | Вход, приём, просмотр, решения диспетчера |
 | Worker | `apps/api`, `worker.ts` | Разбор и доставка из `outbox`; тот же код, отдельный процесс |
+| Migrate | `apps/api`, `migrate.ts` | Разовый контейнер: миграции и seed; api и worker ждут его успешного завершения |
 | Имитатор очереди | `apps/queue-mock` | Локальный HTTP API с режимами отказа |
 | PostgreSQL | docker | Схема `app` для системы, `queue_mock` для имитатора |
 
@@ -24,6 +25,15 @@
 - `outbox`: `id`, `request_id`, `kind` (`triage` | `deliver` | `reroute`), `revision`, `payload` jsonb, `status` (`pending` | `done` | `failed`), `attempts`, `next_attempt_at`, `lease_until`, `lease_token`, `last_error`, `done_at`. UNIQUE (`request_id`, `kind`, `revision`); частичный UNIQUE (`request_id`) WHERE `kind = 'deliver'`.
 - `delivery_attempts`: `outbox_id`, `attempt`, `started_at`, `duration_ms`, `http_status` null, `error` null.
 - `audit_log`: `request_id`, `actor_id` null, `action`, `details` jsonb, `created_at`.
+
+Таблицы целиком: `apps/api/src/database/migrations`. CHECK в БД дополнительно держат: `route` и `decided_by` заполнены только вместе; `confirmed` возможен только с маршрутом `it` или `facilities`; ответ на уточнение записан полностью или отсутствует. В `requests.number` возможны пропуски: повтор события тоже расходует номер.
+
+Учебные записи: `admin-mhc`, `admin-children`, `admin-north`, `admin-river`, `admin-garden`, `dispatcher`. Пароль общий, `SEED_PASSWORD`.
+
+## Доступ
+- Глобальный `AuthGuard` закрывает все маршруты, открытые помечены `@Public()`. Роль ограничивает `@Roles(...)`.
+- В JWT только id пользователя, срок 8 часов. Роль и клиника читаются из БД при каждом запросе, их смена действует сразу. Выход удаляет cookie, но сам токен до истечения срока не отзывает.
+- Вход: 10 попыток в минуту на логин, затем `429`. Счётчик в памяти процесса API.
 
 ## Состояния заявки
 ```
@@ -49,7 +59,7 @@ registered ─(score низкий)→ awaiting_decision ─(ИТ / эксплу�
 | `GET`, `PUT /demo/queue-mode` | диспетчер, `DEMO_MODE=true` | Режим имитатора |
 | `GET /health/live`, `/health/ready` | открыт | Готовность зависит от БД, не от очереди и модели |
 
-Ошибки: `application/problem+json` с `code` и `requestId`. OpenAPI: `/api/docs`; типы web генерируются из него.
+Ошибки: `application/problem+json` с `code` и `requestId`. Тело запроса проверяет схема Zod: `@Body({ schema })`. OpenAPI: `/api/docs`; типы web генерируются из него.
 
 **Приём:** `INSERT ... ON CONFLICT DO NOTHING RETURNING`. Строка вернулась: в той же транзакции пишем `outbox(triage)` и `audit_log`. Не вернулась: читаем существующую, сравниваем текст после trim.
 

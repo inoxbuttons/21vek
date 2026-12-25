@@ -49,7 +49,7 @@ cp .env.example .env               # один раз
 docker compose up -d --build --wait  # весь стек: http://localhost:8180
 docker compose logs -f api worker
 docker compose down                # с ключом -v удаляет и данные
-pnpm install && pnpm check         # lint, типы, тесты
+pnpm install && pnpm check         # lint, типы, тесты; нужен запущенный postgres
 pnpm format
 pnpm --filter @clinic/api test     # тесты одного приложения
 ```

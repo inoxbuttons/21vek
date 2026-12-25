@@ -10,7 +10,13 @@ x-api: &api
   image: clinic-requests-api
   restart: unless-stopped
   depends_on:
-    postgres: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+x-api-env: &api-env
+  PORT: 3100
+  DATABASE_URL: postgres://app:${APP_DB_PASSWORD}@postgres:5432/clinic
+  JWT_SECRET: ${JWT_SECRET:?Добавьте в .env, см. .env.example}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
 
 services:
   postgres:
@@ -32,12 +38,20 @@ services:
       timeout: 3s
       retries: 20
 
+  # Разовая задача: api и worker стартуют только на готовой схеме.
+  migrate:
+    <<: *api
+    command: ['node', '--enable-source-maps', 'dist/migrate.js']
+    restart: 'no'
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *api-env
+      SEED_PASSWORD: ${SEED_PASSWORD:?Добавьте в .env, см. .env.example}
+
   api:
     <<: *api
-    environment: &api-env
-      PORT: 3100
-      DATABASE_URL: postgres://app:${APP_DB_PASSWORD}@postgres:5432/clinic
-      LOG_LEVEL: ${LOG_LEVEL:-info}
+    environment: *api-env
     ports: ['127.0.0.1:3110:3100']
     healthcheck:
       <<: *node-health
