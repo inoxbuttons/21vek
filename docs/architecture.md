@@ -20,15 +20,16 @@
 - `users`: `id`, `login` unique, `password_hash` (argon2id), `role` (`clinic_admin` | `dispatcher`), `clinic_id`. CHECK: клиника обязательна для администратора и пуста у диспетчера.
 - `requests`: `id` uuid, `number` (номер для людей), `event_id`, `clinic_id`, `created_by`, `text`, `status`, `route` null, `decided_by` (`auto` | `dispatcher`) null, `reply_text` null, `revision` int, `created_at`, `updated_at`. **UNIQUE (`clinic_id`, `event_id`)**. `text` не меняется.
 - `clarifications`: `request_id`, `revision`, `question`, `answer` null, `answered_by`, `answered_at`.
-- `triage_results`: `request_id`, `revision`, `route`, `confidence` (0..1), `reply_draft`, `reason`, `source` (`ollama` | `simulator`), `model`, `fallback_reason` null, `duration_ms`. UNIQUE (`request_id`, `revision`).
+- `triage_results`: `request_id`, `revision`, `route`, `confidence` (0..1), `score` (0..1), `reply_draft`, `reason`, `source` (`ollama` | `simulator`), `model`, `fallback_reason` null, `duration_ms`. UNIQUE (`request_id`, `revision`).
 - `outbox`: `id`, `request_id`, `kind` (`triage` | `deliver` | `reroute`), `revision`, `payload` jsonb, `status` (`pending` | `done` | `failed`), `attempts`, `next_attempt_at`, `lease_until`, `lease_token`, `last_error`, `done_at`. UNIQUE (`request_id`, `kind`, `revision`); частичный UNIQUE (`request_id`) WHERE `kind = 'deliver'`.
 - `delivery_attempts`: `outbox_id`, `attempt`, `started_at`, `duration_ms`, `http_status` null, `error` null.
 - `audit_log`: `request_id`, `actor_id` null, `action`, `details` jsonb, `created_at`.
 
 ## Состояния заявки
 ```
-registered ─(разбор, автоотправка)────────────────────────→ confirmed
-registered ─(разбор)→ awaiting_decision ─(ИТ / эксплуатация)→ confirmed
+registered ─(score высокий, ИТ / эксплуатация)───────────→ confirmed
+registered ─(score высокий, уточнение)───────────────────→ needs_clarification
+registered ─(score низкий)→ awaiting_decision ─(ИТ / эксплуатация)→ confirmed
      ↑                       └─(уточнение)→ needs_clarification
      └──────────(ответ заявителя, revision + 1)──────┘
 ```
@@ -84,19 +85,26 @@ registered ─(разбор)→ awaiting_decision ─(ИТ / эксплуата�
 - Текст заявки передаётся как данные, отдельно от инструкции. Модель не имеет инструментов, её ответ не запускает действий: отправку разрешает только правило ниже.
 - Черновик не обещает сроков и не даёт медицинских советов.
 
-### Правило автоотправки
-Заявка уходит в очередь без диспетчера, если выполнено всё:
-1. `AUTO_DISPATCH_ENABLED=true`;
-2. ответ дала модель, а не имитатор;
-3. маршрут `it` или `facilities`;
-4. `confidence >= AUTO_DISPATCH_MIN_CONFIDENCE` (по умолчанию 0.8);
-5. правила по ключевым словам не указывают на другую службу.
+### Правило автоматического решения
+Критерий один: `score >= AUTO_DISPATCH_MIN_SCORE` (по умолчанию 0.8).
 
-Иначе заявка получает `awaiting_decision` и причину, по которой нужен человек. Маршрут, `outbox(deliver)` и `audit_log` пишутся одной транзакцией.
+| Маршрут | Высокий score | Низкий score |
+|---|---|---|
+| `it`, `facilities` | задача сразу в `outbox(deliver)` | диспетчер |
+| `clarification` | вопрос сразу заявителю | диспетчер |
 
-Уверенность модель оценивает сама, это не вероятность. Поэтому есть условие 5, а порог подбирается на размеченном наборе (этап 6). Остаточный риск: модель уверенно ошиблась, а ключевых слов в тексте нет. Его закрывает `reroute`, доля исправлений служит метрикой пилота.
+`score` считает код (чистая функция):
+- основа: `confidence` модели;
+- ключевые слова указывают на другую службу: не выше 0.5;
+- ответ дал имитатор: не выше 0.5, поэтому при отказе модели решает диспетчер.
 
-**Решает сотрудник:** неуверенные и неоднозначные заявки, вопросы на уточнение, исправление маршрута.
+Ограничение от зацикливания: если после двух ответов заявителя маршрут снова `clarification`, заявка идёт диспетчеру при любом score.
+
+`AUTO_DISPATCH_ENABLED=false` отправляет все заявки диспетчеру. Причина передачи диспетчеру сохраняется и показывается. Решение, следующий шаг и `audit_log` пишутся одной транзакцией.
+
+`confidence` модель оценивает сама, это не вероятность. Порог подбирается на размеченном наборе (этап 6). Остаточный риск: модель уверенно ошиблась. Неверную службу исправляет `reroute`, лишний вопрос закрывает ответ заявителя.
+
+**Решает сотрудник:** заявки с низким score и исправление маршрута.
 
 ## Имитатор очереди
 `POST /tasks`, `PUT /tasks/:key`, `GET /tasks`, `GET`/`PUT /mode`. Режимы: `ok`, `unavailable` (503), `timeout`, `accept_then_drop` (задача сохранена, ответ потерян). Повтор ключа: `200` и прежняя задача.
