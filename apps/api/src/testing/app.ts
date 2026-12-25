@@ -13,6 +13,8 @@ export async function startTestApp(
   process.env.DATABASE_URL = appUrl();
   process.env.JWT_SECRET = 'test-secret-'.repeat(4);
   process.env.LOG_LEVEL = 'fatal';
+  // Личный .env не должен менять результат тестов.
+  process.env.DEMO_MODE = 'false';
   const { AppModule } = await import('../app.module.js');
   const module = await Test.createTestingModule({
     imports: [AppModule, ...(extra.imports ?? [])],

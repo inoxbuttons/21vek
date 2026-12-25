@@ -55,6 +55,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => ollama.listen(0, '127.0.0.1', resolve));
   process.env.TRIAGE_PROVIDER = 'ollama';
   process.env.OLLAMA_URL = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`;
+  process.env.OLLAMA_MODEL = 'qwen3:8b';
   process.env.OLLAMA_TIMEOUT_MS = '300';
   process.env.AUTO_DISPATCH_ENABLED = 'true';
   process.env.AUTO_DISPATCH_MIN_SCORE = '0.8';
