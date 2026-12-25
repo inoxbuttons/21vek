@@ -207,6 +207,25 @@ describe('исправление маршрута', () => {
     expect([...tasks.values()]).toEqual([{ service: 'facilities' }]);
   });
 
+  it('отклонённое исправление видно и после второго, повтор отправляет оба по порядку', async () => {
+    const id = await confirmed();
+    await delivery.processNext();
+    await reroute(id).expect(200);
+    mode = 422;
+    await delivery.processNext();
+    await reroute(id, { route: 'it', revision: 2 }).expect(200);
+    expect(await delivery.processNext()).toBe(false);
+    expect(await card(id)).toMatchObject({ delivery: 'delivered', reroute: 'failed' });
+
+    mode = 'ok';
+    const retried = await post(dispatcher, `/requests/${id}/delivery/retry`).expect(200);
+    expect(retried.body).toMatchObject({ reroute: 'pending' });
+    await delivery.processNext();
+    await delivery.processNext();
+    expect(await card(id)).toMatchObject({ route: 'it', reroute: 'delivered' });
+    expect([...tasks.values()]).toEqual([{ service: 'it' }]);
+  });
+
   it('устаревшая revision, та же служба, уточнение и чужая роль отклоняются', async () => {
     const id = await confirmed();
     await reroute(id, { revision: 2 }).expect(409);

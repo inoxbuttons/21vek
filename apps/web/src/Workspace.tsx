@@ -129,6 +129,10 @@ export function Workspace({ profile }: { profile: Profile }) {
                       {item.status === 'confirmed' && item.route && `: ${ROUTES[item.route]}`}
                     </Badge>
                     <Badge tone={DELIVERY_TONE[item.delivery]}>{DELIVERY[item.delivery]}</Badge>
+                    {item.reroute === 'pending' && (
+                      <Badge tone="wait">Исправление ожидает очередь</Badge>
+                    )}
+                    {item.reroute === 'failed' && <Badge tone="bad">Исправление отклонено</Badge>}
                     {item.decidedBy === 'auto' && <Badge>Автоматически</Badge>}
                     {item.decidedBy === 'dispatcher' && <Badge>Выбрал диспетчер</Badge>}
                     {item.triage?.source === 'simulator' && <Badge tone="wait">Имитатор</Badge>}

@@ -31,7 +31,8 @@ const SELECT_REQUEST = `
          COALESCE(CASE d.status WHEN 'done' THEN 'delivered' ELSE d.status END, 'not_queued') AS delivery,
          (SELECT CASE o.status WHEN 'done' THEN 'delivered' ELSE o.status END
           FROM app.outbox o WHERE o.request_id = r.id AND o.kind = 'reroute'
-          ORDER BY o.id DESC LIMIT 1) AS reroute,
+          -- Отклонённое исправление держит все следующие, поэтому показываем его первым.
+          ORDER BY o.status = 'failed' DESC, o.id DESC LIMIT 1) AS reroute,
          (SELECT json_build_object(
                    'route', t.route, 'confidence', t.confidence, 'score', t.score,
                    'replyDraft', t.reply_draft, 'reason', t.reason, 'source', t.source,

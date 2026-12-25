@@ -79,7 +79,7 @@ export interface RequestView {
   triage: TriageView | null;
   clarifications: { revision: number; question: string; answer: string | null }[];
   delivery: 'not_queued' | DeliveryState;
-  /** Дошло ли до очереди последнее исправление маршрута. `null`: маршрут не исправляли. */
+  /** Исправление маршрута: `failed`, если очередь отклонила любое из них, иначе состояние последнего. `null`: не исправляли. */
   reroute: DeliveryState | null;
   createdAt: Date;
   updatedAt: Date;
